@@ -4,86 +4,29 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Магазин</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛍️</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%231a1814'/><text x='16' y='23' font-size='20' font-family='Georgia,serif' font-weight='700' text-anchor='middle' fill='%23f3efe7'>Л</text></svg>">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="header">
-    <div class="container">
-      <a href="/" class="logo"><span class="logo-mark">🛍️</span><span id="shopName">Магазин</span></a>
-      <div class="search">
-        <input class="input" id="search" type="search" placeholder="Поиск товаров…" autocomplete="off">
-      </div>
-      <div class="header-actions">
-        <button class="btn btn-ghost" id="adminBtn" title="Вход для администратора">🔐 <span class="btn-label">Админ</span></button>
-        <button class="btn cart-btn" id="cartBtn">🛒 <span class="btn-label">Корзина</span>
-          <span class="badge-count hidden" id="cartCount">0</span>
-        </button>
+    <div class="wrap">
+      <a href="#/" class="brand" id="shopName">Магазин</a>
+      <nav class="nav" id="nav">
+        <a href="#/" data-route="catalog">Каталог</a>
+        <a href="#/orders" data-route="orders">Заказы <span class="count-badge hidden" id="ordersBadge"></span></a>
+        <a href="#/support" data-route="support">Поддержка <span class="count-badge hidden" id="supportBadge"></span></a>
+      </nav>
+      <div class="header-right">
+        <button class="link muted admin-link" id="adminBtn">Админ</button>
+        <button class="cart-btn" id="cartBtn" aria-label="Корзина">Корзина <span class="num" id="cartCount">0</span></button>
       </div>
     </div>
   </header>
 
-  <main class="container">
-    <section class="hero">
-      <div>
-        <h1 id="heroTitle">Добро пожаловать!</h1>
-        <p id="tagline"></p>
-      </div>
-      <div class="hero-stats">
-        <div><b id="statProducts">0</b><span>товаров</span></div>
-        <div><b id="statCats">0</b><span>категорий</span></div>
-        <div><b id="statSale">0</b><span>со скидкой</span></div>
-      </div>
-    </section>
-
-    <nav class="chips" id="chips"></nav>
-
-    <div class="layout">
-      <aside class="filters" id="filters">
-        <h3>Фильтры <button class="link-btn" id="resetFilters">Сбросить</button></h3>
-        <div class="group">
-          <div class="group-title">Цена, <span class="cur">₸</span></div>
-          <div class="price-range">
-            <input class="input" id="priceMin" type="number" min="0" placeholder="от">
-            <span>—</span>
-            <input class="input" id="priceMax" type="number" min="0" placeholder="до">
-          </div>
-        </div>
-        <div class="group">
-          <div class="group-title">Наличие и акции</div>
-          <label class="check"><input type="checkbox" id="inStock"> Только в наличии</label>
-          <label class="check"><input type="checkbox" id="onSale"> Со скидкой</label>
-          <label class="check"><input type="checkbox" id="featured"> Хиты продаж</label>
-        </div>
-        <div class="group">
-          <div class="group-title">Категории</div>
-          <div id="catChecks"></div>
-        </div>
-        <button class="btn btn-block filters-toggle" id="closeFilters">Показать товары</button>
-      </aside>
-
-      <section>
-        <div class="toolbar">
-          <div style="display:flex;gap:10px;align-items:center">
-            <button class="btn btn-ghost btn-sm filters-toggle" id="openFilters">⚙️ Фильтры</button>
-            <span class="count" id="resultCount"></span>
-          </div>
-          <select class="input" id="sort">
-            <option value="popular">Сначала популярные</option>
-            <option value="new">Сначала новые</option>
-            <option value="cheap">Сначала дешёвые</option>
-            <option value="expensive">Сначала дорогие</option>
-            <option value="discount">По размеру скидки</option>
-            <option value="name">По названию</option>
-          </select>
-        </div>
-        <div class="grid" id="grid"></div>
-      </section>
-    </div>
-  </main>
+  <main class="wrap" id="view"></main>
 
   <footer class="footer">
-    <div class="container">
+    <div class="wrap">
       <span>© <span id="year"></span> <span id="footerName"></span></span>
       <span id="footerPhone"></span>
     </div>

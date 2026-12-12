@@ -22,12 +22,12 @@ module.exports = {
     currency: '₸',
   },
   categories: [
-    { id: 'electronics', name: 'Электроника', emoji: '📱' },
-    { id: 'clothes', name: 'Одежда', emoji: '👕' },
-    { id: 'home', name: 'Дом', emoji: '🏠' },
-    { id: 'sport', name: 'Спорт', emoji: '⚽' },
-    { id: 'books', name: 'Книги', emoji: '📚' },
-    { id: 'beauty', name: 'Красота', emoji: '💄' },
+    { id: 'electronics', name: 'Электроника' },
+    { id: 'clothes', name: 'Одежда' },
+    { id: 'home', name: 'Дом' },
+    { id: 'sport', name: 'Спорт' },
+    { id: 'books', name: 'Книги' },
+    { id: 'beauty', name: 'Красота' },
   ],
   products: [
     p('Беспроводные наушники', 'electronics', 4990, 6990, 15, 'Bluetooth 5.3, шумоподавление, до 30 часов работы.', true),
@@ -49,4 +49,6 @@ module.exports = {
     p('Набор для ухода за лицом', 'beauty', 2790, 3290, 4, 'Очищение, тоник, крем.'),
   ],
   orders: [],
+  tickets: [],
+  customers: {},
 };
