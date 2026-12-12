@@ -1,0 +1,344 @@
+const express = require('express');
+const multer = require('multer');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const PORT = process.env.PORT || 3000;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '12345';
+const DATA_FILE = path.join(__dirname, 'data', 'store.json');
+const UPLOAD_DIR = path.join(__dirname, 'uploads');
+const TOKEN_TTL = 12 * 60 * 60 * 1000; // 12 часов
+
+// ---------- Хранилище (JSON-файл) ----------
+
+function loadStore() {
+  if (!fs.existsSync(DATA_FILE)) {
+    const seed = require('./data/seed');
+    fs.writeFileSync(DATA_FILE, JSON.stringify(seed, null, 2));
+  }
+  return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+}
+
+let store = loadStore();
+
+function saveStore() {
+  // атомарная запись: сначала во временный файл, потом переименование
+  const tmp = DATA_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(store, null, 2));
+  fs.renameSync(tmp, DATA_FILE);
+}
+
+const newId = (prefix) => prefix + crypto.randomBytes(5).toString('hex');
+
+// ---------- Валидация ----------
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const str = (v, max = 500) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+function num(v, { min = 0, max = 1e9, allowNull = false } = {}) {
+  if (allowNull && (v === null || v === '' || v === undefined)) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) return NaN;
+  return Math.round(n * 100) / 100;
+}
+
+function parseProduct(body, existing = {}) {
+  const merged = { ...existing, ...body };
+  const product = {
+    id: existing.id || newId('p'),
+    name: str(merged.name, 120),
+    description: str(merged.description, 2000),
+    category: str(merged.category, 60),
+    price: num(merged.price),
+    oldPrice: num(merged.oldPrice, { allowNull: true }),
+    stock: Math.floor(num(merged.stock, { max: 1e6 })),
+    image: str(merged.image, 500),
+    featured: Boolean(merged.featured),
+    createdAt: existing.createdAt || Date.now(),
+  };
+  if (!product.name) throw new HttpError(400, 'Укажите название товара');
+  if (Number.isNaN(product.price)) throw new HttpError(400, 'Некорректная цена');
+  if (Number.isNaN(product.oldPrice)) throw new HttpError(400, 'Некорректная старая цена');
+  if (Number.isNaN(product.stock)) throw new HttpError(400, 'Некорректное количество');
+  if (product.oldPrice !== null && product.oldPrice <= product.price) product.oldPrice = null;
+  if (!store.categories.some((c) => c.id === product.category)) {
+    throw new HttpError(400, 'Выберите существующую категорию');
+  }
+  if (product.image && !/^(\/uploads\/|https?:\/\/)/.test(product.image)) {
+    throw new HttpError(400, 'Картинка должна быть загружена или начинаться с http(s)://');
+  }
+  return product;
+}
+
+// ---------- Авторизация админа ----------
+
+const tokens = new Map(); // token -> expiresAt
+const loginAttempts = new Map(); // ip -> { count, resetAt }
+
+function checkPassword(input) {
+  const a = crypto.createHash('sha256').update(String(input)).digest();
+  const b = crypto.createHash('sha256').update(ADMIN_PASSWORD).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function requireAdmin(req, _res, next) {
+  const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const exp = tokens.get(token);
+  if (!exp || exp < Date.now()) {
+    tokens.delete(token);
+    throw new HttpError(401, 'Требуется вход администратора');
+  }
+  next();
+}
+
+// ---------- Приложение ----------
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '200kb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
+
+// --- Публичное API ---
+
+app.get('/api/store', (_req, res) => {
+  res.json({
+    settings: store.settings,
+    categories: store.categories,
+    products: store.products,
+  });
+});
+
+app.post('/api/orders', (req, res) => {
+  const c = req.body?.customer || {};
+  const customer = {
+    name: str(c.name, 100),
+    phone: str(c.phone, 40),
+    address: str(c.address, 300),
+    comment: str(c.comment, 1000),
+  };
+  if (!customer.name) throw new HttpError(400, 'Укажите имя');
+  if (!/^[\d\s()+-]{6,}$/.test(customer.phone)) throw new HttpError(400, 'Укажите корректный телефон');
+
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items.slice(0, 100) : [];
+  if (!rawItems.length) throw new HttpError(400, 'Корзина пуста');
+
+  // Цены и наличие берём только с сервера, а не из запроса
+  const items = [];
+  for (const it of rawItems) {
+    const product = store.products.find((p) => p.id === it.id);
+    const qty = Math.floor(Number(it.qty));
+    if (!product) throw new HttpError(400, 'Один из товаров больше не продаётся');
+    if (!(qty >= 1)) throw new HttpError(400, 'Некорректное количество');
+    if (qty > product.stock) {
+      throw new HttpError(409, `«${product.name}»: в наличии только ${product.stock} шт.`);
+    }
+    items.push({ id: product.id, name: product.name, price: product.price, qty });
+  }
+
+  for (const it of items) store.products.find((p) => p.id === it.id).stock -= it.qty;
+
+  const order = {
+    id: newId('o'),
+    number: (store.orders.reduce((m, o) => Math.max(m, o.number || 0), 1000)) + 1,
+    customer,
+    items,
+    total: items.reduce((s, i) => s + i.price * i.qty, 0),
+    status: 'new',
+    createdAt: Date.now(),
+  };
+  store.orders.unshift(order);
+  saveStore();
+  res.status(201).json({ number: order.number, total: order.total });
+});
+
+// --- Вход админа ---
+
+app.post('/api/admin/login', (req, res) => {
+  const ip = req.ip;
+  const now = Date.now();
+  const a = loginAttempts.get(ip) || { count: 0, resetAt: now + 15 * 60_000 };
+  if (a.resetAt < now) Object.assign(a, { count: 0, resetAt: now + 15 * 60_000 });
+  if (a.count >= 10) throw new HttpError(429, 'Слишком много попыток. Подождите 15 минут.');
+
+  if (!checkPassword(req.body?.password ?? '')) {
+    a.count++;
+    loginAttempts.set(ip, a);
+    throw new HttpError(401, 'Неверный пароль');
+  }
+  loginAttempts.delete(ip);
+  const token = crypto.randomBytes(24).toString('hex');
+  tokens.set(token, now + TOKEN_TTL);
+  res.json({ token });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  tokens.delete((req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+  res.json({ ok: true });
+});
+
+const admin = express.Router();
+admin.use(requireAdmin);
+
+admin.get('/check', (_req, res) => res.json({ ok: true }));
+
+// Товары
+admin.post('/products', (req, res) => {
+  const product = parseProduct(req.body);
+  store.products.unshift(product);
+  saveStore();
+  res.status(201).json(product);
+});
+
+admin.put('/products/:id', (req, res) => {
+  const i = store.products.findIndex((p) => p.id === req.params.id);
+  if (i < 0) throw new HttpError(404, 'Товар не найден');
+  store.products[i] = parseProduct(req.body, store.products[i]);
+  saveStore();
+  res.json(store.products[i]);
+});
+
+admin.delete('/products/:id', (req, res) => {
+  const i = store.products.findIndex((p) => p.id === req.params.id);
+  if (i < 0) throw new HttpError(404, 'Товар не найден');
+  const [removed] = store.products.splice(i, 1);
+  removeUpload(removed.image);
+  saveStore();
+  res.json({ ok: true });
+});
+
+// Категории
+admin.post('/categories', (req, res) => {
+  const name = str(req.body?.name, 60);
+  if (!name) throw new HttpError(400, 'Укажите название категории');
+  if (store.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+    throw new HttpError(409, 'Такая категория уже есть');
+  }
+  const cat = { id: newId('c'), name, emoji: str(req.body?.emoji, 8) || '📦' };
+  store.categories.push(cat);
+  saveStore();
+  res.status(201).json(cat);
+});
+
+admin.put('/categories/:id', (req, res) => {
+  const cat = store.categories.find((c) => c.id === req.params.id);
+  if (!cat) throw new HttpError(404, 'Категория не найдена');
+  const name = str(req.body?.name, 60);
+  if (!name) throw new HttpError(400, 'Укажите название категории');
+  cat.name = name;
+  cat.emoji = str(req.body?.emoji, 8) || cat.emoji;
+  saveStore();
+  res.json(cat);
+});
+
+admin.delete('/categories/:id', (req, res) => {
+  const used = store.products.filter((p) => p.category === req.params.id).length;
+  if (used) throw new HttpError(409, `В категории ${used} товар(ов). Сначала перенесите или удалите их.`);
+  store.categories = store.categories.filter((c) => c.id !== req.params.id);
+  saveStore();
+  res.json({ ok: true });
+});
+
+// Заказы
+const ORDER_STATUSES = ['new', 'processing', 'shipped', 'done', 'cancelled'];
+
+admin.get('/orders', (_req, res) => res.json(store.orders));
+
+admin.put('/orders/:id', (req, res) => {
+  const order = store.orders.find((o) => o.id === req.params.id);
+  if (!order) throw new HttpError(404, 'Заказ не найден');
+  const status = req.body?.status;
+  if (!ORDER_STATUSES.includes(status)) throw new HttpError(400, 'Неизвестный статус');
+  // при отмене возвращаем товар на склад, при снятии отмены — списываем снова
+  if (status === 'cancelled' && order.status !== 'cancelled') adjustStock(order, +1);
+  if (status !== 'cancelled' && order.status === 'cancelled') adjustStock(order, -1);
+  order.status = status;
+  saveStore();
+  res.json(order);
+});
+
+admin.delete('/orders/:id', (req, res) => {
+  store.orders = store.orders.filter((o) => o.id !== req.params.id);
+  saveStore();
+  res.json({ ok: true });
+});
+
+function adjustStock(order, sign) {
+  for (const it of order.items) {
+    const p = store.products.find((x) => x.id === it.id);
+    if (p) p.stock = Math.max(0, p.stock + sign * it.qty);
+  }
+}
+
+// Настройки магазина
+admin.put('/settings', (req, res) => {
+  const b = req.body || {};
+  store.settings = {
+    shopName: str(b.shopName, 60) || store.settings.shopName,
+    tagline: str(b.tagline, 160),
+    phone: str(b.phone, 40),
+    currency: str(b.currency, 5) || '₸',
+  };
+  saveStore();
+  res.json(store.settings);
+});
+
+// Загрузка картинок
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: UPLOAD_DIR,
+    filename: (_req, file, cb) => {
+      const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' }[file.mimetype];
+      cb(null, crypto.randomBytes(8).toString('hex') + ext);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ok = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.mimetype);
+    cb(ok ? null : new HttpError(400, 'Можно загружать только JPG, PNG, WEBP или GIF'), ok);
+  },
+});
+
+admin.post('/upload', upload.single('image'), (req, res) => {
+  if (!req.file) throw new HttpError(400, 'Файл не получен');
+  res.status(201).json({ url: '/uploads/' + req.file.filename });
+});
+
+function removeUpload(url) {
+  if (!url || !url.startsWith('/uploads/')) return;
+  if (store.products.some((p) => p.image === url)) return;
+  const file = path.join(UPLOAD_DIR, path.basename(url));
+  fs.rm(file, { force: true }, () => {});
+}
+
+app.use('/api/admin', admin);
+
+app.use('/api', () => {
+  throw new HttpError(404, 'Не найдено');
+});
+
+// Единый обработчик ошибок
+app.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) {
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'Файл больше 5 МБ' : 'Ошибка загрузки файла';
+    return res.status(400).json({ error: msg });
+  }
+  const status = err.status || (err.type === 'entity.parse.failed' ? 400 : 500);
+  if (status === 500) console.error(err);
+  res.status(status).json({ error: status === 500 ? 'Ошибка сервера' : err.message });
+});
+
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+app.listen(PORT, () => {
+  console.log(`Магазин запущен: http://localhost:${PORT}`);
+  if (!process.env.ADMIN_PASSWORD) {
+    console.log('Пароль админа по умолчанию: 12345 (задайте ADMIN_PASSWORD, чтобы сменить)');
+  }
+});

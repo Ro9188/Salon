@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Админ-панель</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔐</text></svg>">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="login" class="admin-login hidden">
+    <form class="modal" id="loginForm" style="max-width:380px">
+      <div class="modal-head"><h2>🔐 Админ-панель</h2></div>
+      <div class="modal-body">
+        <label class="field"><span>Пароль</span>
+          <input class="input" type="password" name="password" autocomplete="current-password" required autofocus>
+        </label>
+        <p class="error-text"></p>
+        <button class="btn btn-block">Войти</button>
+        <p style="text-align:center;margin:14px 0 0"><a href="/">← Вернуться в магазин</a></p>
+      </div>
+    </form>
+  </div>
+
+  <div id="app" class="hidden">
+    <header class="header admin-header">
+      <div class="container">
+        <a href="/" class="logo"><span class="logo-mark">🛍️</span><span id="shopName">Магазин</span></a>
+        <span class="admin-tag">АДМИН</span>
+        <div class="header-actions">
+          <a class="btn btn-ghost" href="/" target="_blank">👁️ <span class="btn-label">Открыть магазин</span></a>
+          <button class="btn btn-ghost" id="logoutBtn">🚪 <span class="btn-label">Выйти</span></button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="stats" id="stats"></section>
+
+      <nav class="tabs" id="tabs">
+        <button class="tab active" data-tab="products">📦 Товары</button>
+        <button class="tab" data-tab="categories">🗂️ Категории</button>
+        <button class="tab" data-tab="orders">🧾 Заказы <span id="newOrdersBadge"></span></button>
+        <button class="tab" data-tab="settings">⚙️ Настройки</button>
+      </nav>
+
+      <section class="panel" data-panel="products">
+        <div class="panel-head">
+          <div class="row" style="flex:1;max-width:560px">
+            <input class="input" id="productSearch" type="search" placeholder="Поиск по названию…">
+            <select class="input" id="productCatFilter"></select>
+          </div>
+          <button class="btn" id="addProductBtn">➕ Добавить товар</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th></th><th>Название</th><th>Категория</th><th>Цена</th><th>Остаток</th><th>Метки</th><th></th></tr></thead>
+            <tbody id="productRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel hidden" data-panel="categories">
+        <div class="panel-head"><h3 style="margin:0">Категории</h3></div>
+        <form class="cat-row" id="addCategoryForm" style="border-bottom:2px solid var(--line)">
+          <input class="input emoji-input" name="emoji" placeholder="📦" maxlength="8">
+          <input class="input" name="name" placeholder="Название новой категории" required maxlength="60">
+          <button class="btn">Добавить</button>
+        </form>
+        <div id="categoryRows"></div>
+      </section>
+
+      <section class="panel hidden" data-panel="orders">
+        <div class="panel-head">
+          <h3 style="margin:0">Заказы</h3>
+          <select class="input" id="orderStatusFilter" style="max-width:220px"></select>
+        </div>
+        <div id="orderList"></div>
+      </section>
+
+      <section class="panel hidden" data-panel="settings">
+        <form id="settingsForm" style="max-width:520px">
+          <label class="field"><span>Название магазина</span><input class="input" name="shopName" required maxlength="60"></label>
+          <label class="field"><span>Слоган</span><input class="input" name="tagline" maxlength="160"></label>
+          <div class="row">
+            <label class="field"><span>Телефон</span><input class="input" name="phone" maxlength="40"></label>
+            <label class="field"><span>Валюта</span><input class="input" name="currency" maxlength="5"></label>
+          </div>
+          <button class="btn">💾 Сохранить</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script src="/common.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>
